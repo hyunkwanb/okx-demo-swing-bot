@@ -88,14 +88,7 @@ def _parse_response(resp, label: str) -> list:
         raise OKXAPIError(f"OKX 응답이 JSON 이 아닙니다 ({label}): HTTP {getattr(resp, 'status_code', '?')}") from None
     code = str(payload.get("code", ""))
     if code != "0":
-        data = payload.get("data")
-        detail = ""
-        if isinstance(data, list) and data:
-            parts = [f"sCode={d.get('sCode')} sMsg={d.get('sMsg')}"
-                     for d in data if isinstance(d, dict)]
-            if parts:
-                detail = " | " + "; ".join(parts)
-        raise OKXAPIError(f"OKX 오류 ({label}): code={code} msg={payload.get('msg', '')}{detail}")
+        raise OKXAPIError(f"OKX 오류 ({label}): code={code} msg={payload.get('msg', '')}")
     data = payload.get("data")
     return data if isinstance(data, list) else []
 
