@@ -169,7 +169,7 @@ class DemoClient:
         }
         return headers
 
-    def request(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> list:
+    def request(self, method: str, path: str, params: dict | None = None, body=None) -> list:
         method = method.upper()
         query = ("?" + urlencode(params)) if params else ""
         request_path = path + query
@@ -206,6 +206,10 @@ class DemoClient:
 
     def place_algo_order(self, body: dict) -> list:
         return self.request("POST", "/api/v5/trade/order-algo", body=body)
+
+    def cancel_algo_orders(self, algo_orders: list[dict]) -> list:
+        """대기 중인 알고주문 취소 (POST /api/v5/trade/cancel-algos, 본문은 배열)."""
+        return self.request("POST", "/api/v5/trade/cancel-algos", body=algo_orders)
 
     def get_order(self, inst_id: str, ord_id: str) -> dict:
         return self.request("GET", "/api/v5/trade/order", {"instId": inst_id, "ordId": ord_id})[0]

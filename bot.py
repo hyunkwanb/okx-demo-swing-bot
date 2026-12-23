@@ -45,6 +45,7 @@ from okx_client import (  # noqa: E402
 
 CONFIG_PATH = ROOT / "config.json"
 STATE_PATH = ROOT / "state" / "state.json"
+SMOKE_FLAG_PATH = ROOT / "smoke_test_flag.json"
 KST = ZoneInfo("Asia/Seoul")
 
 MODES = ("dry_run", "paper_trade")
@@ -748,6 +749,280 @@ def run_paper_trade(cfg: dict, insts: list[str]) -> int:
 
 
 # ──────────────────────────────────────────────────────────────────────────
+# smoke test (smoke_test_flag.json 이 있을 때 paper_trade 모드에서만 1회 실행)
+#   최소 수량 1회 진입(롱 시장가 + TP/SL 부착) → 2~3초 대기 → 체결·오더ID·포지션 로그
+#   → 반대 방향 시장가로 즉시 청산 → 남은 algo 주문 취소 → 최종 포지션 0 확인
+#   · state/state.json 은 건드리지 않는다 · 모든 인증 요청은 DemoClient(x-simulated-trading: 1) 경유
+# ──────────────────────────────────────────────────────────────────────────
+
+def _usdt_balance(client: DemoClient) -> dict:
+    """Demo 계좌 USDT 잔고 스냅샷 (스모크 테스트 손익 확인용)."""
+    out = {"totalEq": None, "usdt_eq": None, "usdt_cashBal": None}
+    try:
+        bal = client.get_balance()
+        d = bal[0] if bal else {}
+        if d.get("totalEq") not in (None, ""):
+            out["totalEq"] = float(d["totalEq"])
+        for c in d.get("details") or []:
+            if str(c.get("ccy")) == "USDT":
+                for k_src, k_dst in (("eq", "usdt_eq"), ("cashBal", "usdt_cashBal")):
+                    if c.get(k_src) not in (None, ""):
+                        out[k_dst] = float(c[k_src])
+                break
+    except (OKXAPIError, TypeError, ValueError):
+        pass
+    return out
+
+
+def _order_log(od: dict | None) -> dict:
+    """주문 응답에서 로그용 필드만 추린다 (시크릿 없음)."""
+    keys = ("ordId", "clOrdId", "state", "side", "posSide", "tdMode", "sz", "accFillSz",
+            "avgPx", "fillPx", "pnl", "fee", "feeCcy", "uTime", "fillTime")
+    if not od:
+        return {}
+    return {k: od.get(k) for k in keys if od.get(k) is not None}
+
+
+def _algo_log(rows: list) -> list[dict]:
+    keys = ("algoId", "algoClOrdId", "ordType", "state", "side", "posSide", "sz",
+            "tpTriggerPx", "slTriggerPx", "triggerTime")
+    return [{k: a.get(k) for k in keys if a.get(k) is not None} for a in (rows or [])]
+
+
+def _list_pending_algos(client: DemoClient, inst: str) -> list:
+    """대기 중인 algo 주문(부착 TP/SL OCO 포함)을 ordType 별로 모아 중복 없이 돌려준다."""
+    out = []
+    seen = set()
+    for ot in ("oco", "conditional"):
+        try:
+            rows = client.get_algo_pending(inst, ot) or []
+        except OKXAPIError:
+            rows = []
+        for a in rows:
+            aid = str(a.get("algoId") or a.get("algoClOrdId") or id(a))
+            if aid in seen:
+                continue
+            seen.add(aid)
+            out.append(a)
+    return out
+
+
+def run_smoke_test(cfg: dict, insts: list[str]) -> int:
+    """OKX Demo 최소 수량 1회 진입 → 즉시 청산 스모크 테스트 (smoke_test_flag.json 존재 시에만)."""
+    key, secret, passphrase = get_secrets_from_env()
+    client = DemoClient(key, secret, passphrase)
+    public = PublicClient()
+    now_utc = datetime.now(timezone.utc)
+    inst = "ETH-USDT-SWAP" if "ETH-USDT-SWAP" in insts else insts[0]
+
+    md = [
+        f"## 🧪 OKX Demo 스모크 테스트 (최소 수량 1회 진입 → 즉시 청산) — {now_kst_str()} ({now_utc_str()})",
+        "",
+    ]
+
+    def finish(ok: bool) -> int:
+        verdict = ("✅ **성공** — 진입·청산 체결, 최종 포지션 0, 대기 algo 주문 0" if ok
+                   else "❌ **실패/미완료** — 위 로그 확인")
+        md.extend(["", "---", f"- 판정: {verdict}", ""])
+        write_summary("\n".join(md))
+        return 0 if ok else 1
+
+    acct = client.get_account_config()
+    pos_mode = str(acct.get("posMode") or "net_mode")
+    info = public.get_instruments(inst, demo=True)
+    ct_val, lot_sz, min_sz, tick_sz = (str(info["ctVal"]), str(info["lotSz"]),
+                                       str(info["minSz"]), str(info["tickSz"]))
+    min_sz_dec = Decimal(min_sz)
+    min_sz_eth = min_sz_dec * Decimal(ct_val)
+    md += [
+        f"- 종목: **{inst}** · Demo 계좌등급 `{acct.get('acctLv')}` · 포지션 모드 `{pos_mode}` · 레버리지 1배(cross)",
+        f"- 실제 규격 조회(`/api/v5/public/instruments`, Demo): `ctVal={ct_val}` · `lotSz={lot_sz}` · `minSz={min_sz}` · `tickSz={tick_sz}`",
+        f"- 사용 수량: **`sz={sizing.fmt_qty(min_sz_dec)}` 계약 = {min_sz_eth.normalize():f} ETH** (실제 `minSz` 최소 수량)",
+        "- 인증 요청은 전부 `DemoClient` 경유 · `x-simulated-trading: 1` 헤더 강제 (실전 주문 불가)",
+        "",
+    ]
+
+    # 0) 사전 점검: 기존 포지션이 있으면 건드리지 않고 중단. 포지션 없는 orphan algo 는 정리.
+    client.set_leverage(inst, "1", "cross")
+    pos_before = parse_exchange_position(client.get_positions(inst), inst)
+    if pos_before is not None:
+        md.append(
+            f"- ⛔ 사전 중단: 이미 `{inst}` Demo 포지션이 있습니다 — "
+            f"{'롱' if pos_before['dir'] == gd.DIR_LONG else '숏'} {pos_before['sz']}계약 @ {fmt_num(pos_before['avg_px'])}. "
+            "기존 포지션을 건드리지 않기 위해 테스트를 수행하지 않았습니다."
+        )
+        return finish(False)
+    stale = _list_pending_algos(client, inst)
+    if stale:
+        md.append(f"- 사전 정리: 포지션 없이 남아 있는 algo 주문 {len(stale)}건 취소 시도 — `{json.dumps(_algo_log(stale), ensure_ascii=False)}`")
+        ids = [{"instId": inst, "algoId": str(a.get("algoId"))} for a in stale if a.get("algoId")]
+        if ids:
+            try:
+                client.cancel_algo_orders(ids)
+            except OKXAPIError as e:
+                md.append(f"  - 사전 algo 취소 오류: {client.safe(e)}")
+            time.sleep(1.0)
+        md.append(f"- 사전 정리 후 대기 algo 주문 수: {len(_list_pending_algos(client, inst))}")
+
+    bal_before = _usdt_balance(client)
+    ref_px = float(public.get_ticker(inst)["last"])
+
+    # 1) 진입 주문: 롱 시장가 · 최소 수량 · TP +10% / SL -5% 부착(OCO)
+    now_ms = int(time.time() * 1000)
+    qty_str = sizing.fmt_qty(min_sz_dec)
+    tp_str, sl_str, _, _ = tp_sl_strings(gd.DIR_LONG, ref_px, tick_sz)
+    cl_id = make_cl_ord_id(inst, "se", now_ms)
+    at_id = make_cl_ord_id(inst, "sa", now_ms)
+    body = build_entry_order(inst, gd.DIR_LONG, qty_str, pos_mode, tp_str, sl_str, cl_id, at_id)
+    md += [
+        "",
+        "### 1) 진입 (롱 시장가 · 최소 수량 · TP/SL 부착)",
+        "",
+        f"- 참고가: {fmt_num(ref_px)} (`ticker.last`) · 부착 TP {tp_str} (+10%) / SL {sl_str} (−5%) · `clOrdId={cl_id}`",
+    ]
+    resp = client.place_order(body)
+    d0 = resp[0] if resp else {}
+    entry_ord_id = str(d0.get("ordId") or "")
+    md.append(f"- 진입 주문 응답: `sCode={d0.get('sCode')}` `sMsg={d0.get('sMsg')}` · **ordId `{entry_ord_id}`** · clOrdId `{d0.get('clOrdId')}`")
+    if str(d0.get("sCode", "")) != "0" or not entry_ord_id:
+        return finish(False)
+
+    # 2) 2~3초 대기 후 체결 확인
+    time.sleep(2.0)
+    entry_od = wait_for_fill(client, inst, entry_ord_id, tries=5, sleep_s=1.0) or {}
+    md += [
+        "",
+        "### 2) 진입 체결 확인 (2초 대기 후 조회)",
+        "",
+        f"- 주문 조회: `{json.dumps(_order_log(entry_od), ensure_ascii=False)}`",
+    ]
+    entry_filled_raw = str(entry_od.get("accFillSz") or "0")
+    entry_filled = Decimal(entry_filled_raw or "0")
+    entry_avg_px = float(entry_od.get("avgPx") or 0)
+    ex_after_entry = parse_exchange_position(client.get_positions(inst), inst)
+    if entry_filled <= 0 and ex_after_entry is not None:
+        entry_filled = Decimal(str(ex_after_entry["sz"]))
+        entry_avg_px = entry_avg_px or float(ex_after_entry["avg_px"])
+    if entry_filled <= 0:
+        md.append(f"- ❌ 진입 미체결 (state `{entry_od.get('state')}`) — 청산할 포지션이 없습니다.")
+        return finish(False)
+    total_fee = 0.0
+    try:
+        total_fee += float(entry_od.get("fee") or 0)
+    except (TypeError, ValueError):
+        pass
+    md.append(
+        f"- **진입 체결**: state `{entry_od.get('state')}` · 수량 `{entry_filled_raw}`계약 · 평균 체결가 **{fmt_num(entry_avg_px)}** · "
+        f"ordId `{entry_ord_id}`"
+    )
+    md.append("- 거래소 포지션: " + (
+        f"{'롱' if ex_after_entry['dir'] == gd.DIR_LONG else '숏'} {ex_after_entry['sz']}계약 @ {fmt_num(ex_after_entry['avg_px'])} "
+        f"(posSide `{ex_after_entry['pos_side']}`)" if ex_after_entry is not None else "없음"))
+    pending_entry = _list_pending_algos(client, inst)
+    md.append(f"- 부착 TP/SL 대기 algo 주문: {len(pending_entry)}건 — `{json.dumps(_algo_log(pending_entry), ensure_ascii=False)}`")
+
+    # 3) 즉시 청산: 반대 방향(매도) 시장가
+    close_sz_str = sizing.fmt_qty(entry_filled)
+    close_cl_id = make_cl_ord_id(inst, "sc", int(time.time() * 1000))
+    close_body = {
+        "instId": inst,
+        "tdMode": "cross",
+        "side": "sell",
+        "ordType": "market",
+        "sz": close_sz_str,
+        "clOrdId": close_cl_id,
+    }
+    if pos_mode == "long_short_mode":
+        # OKX long/short 모드는 reduceOnly 미지원 → 반대 side + 같은 posSide(롱 청산 전용)
+        close_body["posSide"] = "long"
+        close_note = "long/short 모드 — side=sell, posSide=long (롱 청산 전용)"
+    else:
+        close_body["posSide"] = "net"
+        close_body["reduceOnly"] = True
+        close_note = "net 모드 — reduceOnly=true"
+    md += [
+        "",
+        "### 3) 즉시 청산 (반대 방향 시장가)",
+        "",
+        f"- 청산 주문: side `sell` · ordType `market` · sz `{close_sz_str}`계약 · {close_note} · clOrdId `{close_cl_id}`",
+    ]
+    cresp = client.place_order(close_body)
+    cd0 = cresp[0] if cresp else {}
+    close_ord_id = str(cd0.get("ordId") or "")
+    md.append(f"- 청산 주문 응답: `sCode={cd0.get('sCode')}` `sMsg={cd0.get('sMsg')}` · **ordId `{close_ord_id}`** · clOrdId `{cd0.get('clOrdId')}`")
+    close_od: dict = {}
+    if str(cd0.get("sCode", "")) != "0" or not close_ord_id:
+        md.append("- ❌ 청산 주문이 거부되었습니다 — 잔여 포지션/대기 주문을 아래에서 확인합니다.")
+    else:
+        time.sleep(2.0)
+        close_od = wait_for_fill(client, inst, close_ord_id, tries=5, sleep_s=1.0) or {}
+        md.append(f"- 청산 체결 조회: `{json.dumps(_order_log(close_od), ensure_ascii=False)}`")
+        try:
+            total_fee += float(close_od.get("fee") or 0)
+        except (TypeError, ValueError):
+            pass
+
+    # 4) 최종 확인: 포지션 0, 대기 algo 0 (남으면 취소)
+    ex_final = None
+    for _ in range(6):
+        ex_final = parse_exchange_position(client.get_positions(inst), inst)
+        if ex_final is None:
+            break
+        time.sleep(1.0)
+    md += ["", "### 4) 최종 확인", ""]
+    md.append("- 최종 거래소 포지션: " + (
+        "**없음 (0)**" if ex_final is None else
+        f"⚠️ 잔여 {'롱' if ex_final['dir'] == gd.DIR_LONG else '숏'} {ex_final['sz']}계약 @ {fmt_num(ex_final['avg_px'])}"))
+
+    pending_final = _list_pending_algos(client, inst)
+    md.append(f"- 청산 직후 대기 algo 주문: {len(pending_final)}건 — `{json.dumps(_algo_log(pending_final), ensure_ascii=False)}`")
+    if pending_final:
+        ids = [{"instId": inst, "algoId": str(a.get("algoId"))} for a in pending_final if a.get("algoId")]
+        if ids:
+            try:
+                cancel_resp = client.cancel_algo_orders(ids)
+                md.append(f"- 남은 algo 주문 {len(ids)}건 취소 응답: `{json.dumps(cancel_resp, ensure_ascii=False)}`")
+            except OKXAPIError as e:
+                md.append(f"- ❌ algo 주문 취소 오류: {client.safe(e)}")
+            time.sleep(1.0)
+        pending_final = _list_pending_algos(client, inst)
+        md.append(f"- 취소 후 대기 algo 주문 수: {len(pending_final)}")
+
+    # 5) 손익 (Demo USDT)
+    pnl_close = None
+    if close_od.get("pnl") not in (None, ""):
+        try:
+            pnl_close = float(close_od.get("pnl"))
+        except (TypeError, ValueError):
+            pnl_close = None
+    bal_after = _usdt_balance(client)
+    delta_eq = (bal_after["usdt_eq"] - bal_before["usdt_eq"]
+                if (bal_after.get("usdt_eq") is not None and bal_before.get("usdt_eq") is not None) else None)
+    delta_cash = (bal_after["usdt_cashBal"] - bal_before["usdt_cashBal"]
+                  if (bal_after.get("usdt_cashBal") is not None and bal_before.get("usdt_cashBal") is not None) else None)
+    close_avg = float(close_od.get("avgPx") or 0)
+    price_ret = gd.gross_return_pct(gd.DIR_LONG, entry_avg_px, close_avg) if close_avg > 0 else None
+    md += [
+        "",
+        "### 5) 실현 손익 (Demo USDT)",
+        "",
+        f"- 진입 평균가 {fmt_num(entry_avg_px)} → 청산 평균가 {fmt_num(close_avg) if close_avg > 0 else '—'}"
+        + (f" (가격 변동 {price_ret:+.4f}%)" if price_ret is not None else ""),
+        (f"- 청산 주문 손익(`pnl`): {pnl_close:+.6f} USDT" if pnl_close is not None
+         else "- 청산 주문 손익(`pnl`): 응답에 없음"),
+        f"- 거래 수수료 합계(진입+청산): {total_fee:+.6f} USDT",
+        (f"- USDT 잔고 변화: eq {delta_eq:+.6f} · cashBal {delta_cash:+.6f} USDT"
+         if (delta_eq is not None and delta_cash is not None) else "- USDT 잔고 변화: 조회 실패"),
+        f"- 잔고 스냅샷: 전 `{json.dumps(bal_before, ensure_ascii=False)}` → 후 `{json.dumps(bal_after, ensure_ascii=False)}`",
+    ]
+
+    entry_ok = (entry_filled > 0 and str(entry_od.get("state")) in ("filled", "partially_filled"))
+    close_filled = str(close_od.get("accFillSz") or "0") not in ("", "0") and Decimal(str(close_od.get("accFillSz") or "0")) > 0
+    ok = bool(entry_ok and close_filled and ex_final is None and not pending_final)
+    return finish(ok)
+
+
+# ──────────────────────────────────────────────────────────────────────────
 # 엔트리포인트
 # ──────────────────────────────────────────────────────────────────────────
 
@@ -765,6 +1040,9 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.mode == "dry_run":
             return run_dry_run(cfg, insts)
+        if SMOKE_FLAG_PATH.exists():
+            # 1회성 최소 수량 스모크 테스트 (smoke_test_flag.json 이 있을 때만 · paper_trade 에서만)
+            return run_smoke_test(cfg, insts)
         return run_paper_trade(cfg, insts)
 
     except SafetyError as e:
