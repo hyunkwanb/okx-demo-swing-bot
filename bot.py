@@ -880,7 +880,14 @@ def run_smoke_test(cfg: dict, insts: list[str]) -> int:
         "",
         f"- 참고가: {fmt_num(ref_px)} (`ticker.last`) · 부착 TP {tp_str} (+10%) / SL {sl_str} (−5%) · `clOrdId={cl_id}`",
     ]
-    resp = client.place_order(body)
+    resp = []
+    try:
+        resp = client.place_order(body)
+    except OKXAPIError as e:
+        md.append(f"- ❌ 진입 주문 오류: {client.safe(e)}")
+        md.append(f"- 현재 거래소 포지션: `{json.dumps(client.get_positions(inst), ensure_ascii=False)}")
+        md.append(f"- 현재 대기 algo 주문: `{json.dumps(_algo_log(_list_pending_algos(client, inst)), ensure_ascii=False)}`")
+        return finish(False)
     d0 = resp[0] if resp else {}
     entry_ord_id = str(d0.get("ordId") or "")
     md.append(f"- 진입 주문 응답: `sCode={d0.get('sCode')}` `sMsg={d0.get('sMsg')}` · **ordId `{entry_ord_id}`** · clOrdId `{d0.get('clOrdId')}`")
@@ -946,7 +953,11 @@ def run_smoke_test(cfg: dict, insts: list[str]) -> int:
         "",
         f"- 청산 주문: side `sell` · ordType `market` · sz `{close_sz_str}`계약 · {close_note} · clOrdId `{close_cl_id}`",
     ]
-    cresp = client.place_order(close_body)
+    cresp = []
+    try:
+        cresp = client.place_order(close_body)
+    except OKXAPIError as e:
+        md.append(f"- ❌ 청산 주문 오류: {client.safe(e)}")
     cd0 = cresp[0] if cresp else {}
     close_ord_id = str(cd0.get("ordId") or "")
     md.append(f"- 청산 주문 응답: `sCode={cd0.get('sCode')}` `sMsg={cd0.get('sMsg')}` · **ordId `{close_ord_id}`** · clOrdId `{cd0.get('clOrdId')}`")
