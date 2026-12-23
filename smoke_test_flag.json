@@ -1,0 +1,6 @@
+{
+  "purpose": "OKX Demo 최소 수량 1회 진입 → 즉시 청산 스모크 테스트 (임시 플래그 · 테스트 후 revert)",
+  "instrument": "ETH-USDT-SWAP",
+  "created_at_utc": "2026-12-23T22:55:00Z",
+  "note": "이 파일이 있는 동안 paper_trade 실행은 1회성 스모크 테스트 분기로 들어갑니다. dry_run 에서는 아무 영향 없음."
+}
