@@ -88,14 +88,7 @@ def _parse_response(resp, label: str) -> list:
         raise OKXAPIError(f"OKX 응답이 JSON 이 아닙니다 ({label}): HTTP {getattr(resp, 'status_code', '?')}") from None
     code = str(payload.get("code", ""))
     if code != "0":
-        data = payload.get("data")
-        detail = ""
-        if isinstance(data, list) and data:
-            parts = [f"sCode={d.get('sCode')} sMsg={d.get('sMsg')}"
-                     for d in data if isinstance(d, dict)]
-            if parts:
-                detail = " | " + "; ".join(parts)
-        raise OKXAPIError(f"OKX 오류 ({label}): code={code} msg={payload.get('msg', '')}{detail}")
+        raise OKXAPIError(f"OKX 오류 ({label}): code={code} msg={payload.get('msg', '')}")
     data = payload.get("data")
     return data if isinstance(data, list) else []
 
@@ -176,7 +169,7 @@ class DemoClient:
         }
         return headers
 
-    def request(self, method: str, path: str, params: dict | None = None, body=None) -> list:
+    def request(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> list:
         method = method.upper()
         query = ("?" + urlencode(params)) if params else ""
         request_path = path + query
@@ -213,10 +206,6 @@ class DemoClient:
 
     def place_algo_order(self, body: dict) -> list:
         return self.request("POST", "/api/v5/trade/order-algo", body=body)
-
-    def cancel_algo_orders(self, algo_orders: list[dict]) -> list:
-        """대기 중인 알고주문 취소 (POST /api/v5/trade/cancel-algos, 본문은 배열)."""
-        return self.request("POST", "/api/v5/trade/cancel-algos", body=algo_orders)
 
     def get_order(self, inst_id: str, ord_id: str) -> dict:
         return self.request("GET", "/api/v5/trade/order", {"instId": inst_id, "ordId": ord_id})[0]
