@@ -12,14 +12,14 @@ OKX **Demo Trading(모의투자)** 계좌로 `G-D 1h` 전략 신호를 계산하
 
 | 구분 | 규칙 |
 |---|---|
-| 대상 | `BTC-USDT-SWAP`, `ETH-USDT-SWAP` (USDT 무기한 스왑, 종목별 독립 1포지션) |
+| 대상 | `ETH-USDT-SWAP` 단독 (USDT 무기한 스왑, 1포지션) — 365일 백테스트 ETH +208.52% vs BTC +110.19%, 최소 계약 크기($500 예산에 ETH 0.1계약≈$152로 진입 가능) 기준 |
 | 4h 필터 | 1h 봉 종가 시점에 이미 마감된 최근 4h 봉의 `close > 4h EMA50` → 롱 허용 / `< EMA50` → 숏 허용 |
 | 1h 진입 | 롱 허용 + 1h 종가 > 볼린저밴드(20, 2σ, ddof=0) **상단** → 롱(+1)<br>숏 허용 + 1h 종가 < 볼린저밴드 **하단** → 숏(-1) |
 | 체결 시점 | 신호봉(t) 1h 종가 확정 → 다음 1h 봉(t+1) 시가. 봇은 매시 정각+2분(KST 매시 2분)에 시장가 진입 |
 | 청산 | 진입 주문에 **TP +10% / SL -5%** OCO 부착(`attachAlgoOrds`, 트리거 `last`, 주문가 시장가 `-1`). 보유 중 신호는 무시 |
 | 레버리지 | **1배 고정** (`cross`) |
 | 방향 | 양방향 (롱·숏) |
-| 예산 상한 | 종목당 **$500** · 총 **$1,000** (`config.json` `budget`) |
+| 예산 상한 | 총 **$500** = `ETH-USDT-SWAP` 종목당 **$500** (`config.json` `budget`, 향후 실전도 $500 기준) |
 | 수량 계산 | 공개 `instruments` API의 `ctVal`·`lotSz`·`minSz`·`maxMktSz` 로 **내림** 계산 (예산 초과 금지). Demo 계좌는 `tickSz` 가 다를 수 있어 `x-simulated-trading: 1` 로 조회 |
 | 수수료·펀딩비 | 봇은 기록하지 않음 (백테스트의 0.14% 왕복·펀딩비 미반영 가정과 같음) |
 
@@ -61,7 +61,7 @@ OKX **Demo Trading(모의투자)** 계좌로 `G-D 1h` 전략 신호를 계산하
 
 | 파일 | 설명 |
 |---|---|
-| `bot.py` | CLI 엔트리(`--mode dry_run|paper_trade`, `--inst all|BTC-USDT-SWAP|ETH-USDT-SWAP`), dry_run/paper_trade 흐름 |
+| `bot.py` | CLI 엔트리(`--mode dry_run|paper_trade`, `--inst all|ETH-USDT-SWAP`), dry_run/paper_trade 흐름 |
 | `gd_strategy.py` | G-D 1h 신호(4h EMA50 매핑 + 1h BB20 2σ), TP/SL 가격·봉 내 트리거 판정 |
 | `sizing.py` | `ctVal`·`lotSz`·`minSz` 수량 계산(내림), tick 반올림 |
 | `okx_client.py` | 공개 시세 클라이언트 + Demo Trading 인증 클라이언트(헤더 강제·서명) |
@@ -82,7 +82,7 @@ python3 -m unittest discover -s tests -v
 
 ## GitHub 저장소 설정 (관리자 1회)
 
-저장소: `hyunkwanb/okx-demo-swing-bot` (private)
+저장소: `hyunkwanb/okx-demo-swing-bot` (public)
 
 1. 저장소 **Settings → Secrets and variables → Actions → Secrets → New repository secret** 에 3개를 등록합니다.
 

@@ -173,7 +173,7 @@ class TestSimulatedTradingHeader(unittest.TestCase):
         with mock.patch.dict(os.environ, {"OKX_DEMO_API_KEY": "", "OKX_DEMO_SECRET_KEY": "",
                                           "OKX_DEMO_PASSPHRASE": ""}, clear=False):
             with self.assertRaises(SafetyError):
-                bot.run_paper_trade(base_cfg(), list(INSTS))
+                bot.run_paper_trade(base_cfg(), list(base_cfg()["instruments"]))
 
     def test_config_safety_tampering_refused(self):
         cfg = base_cfg()
@@ -197,12 +197,17 @@ class TestSimulatedTradingHeader(unittest.TestCase):
         with mock.patch.object(bot, "PublicClient", FakePublic), \
                 mock.patch.object(bot, "DemoClient", side_effect=AssertionError("dry_run 에서 DemoClient 금지")), \
                 contextlib.redirect_stdout(buf):
-            rc = bot.run_dry_run(cfg, list(INSTS))
+            rc = bot.run_dry_run(cfg, insts=list(cfg["instruments"]))
         self.assertEqual(rc, 0)
         out = buf.getvalue()
         self.assertIn("dry_run", out)
-        self.assertIn("BTC-USDT-SWAP", out)
+        # 2026-12-24: 총 $500 · ETH-USDT-SWAP 단독 집중 설정
+        self.assertEqual(cfg["instruments"], ["ETH-USDT-SWAP"])
+        self.assertEqual(float(cfg["budget"]["total_usd_cap"]), 500.0)
+        self.assertEqual(float(cfg["budget"]["per_instrument_usd"]), 500.0)
         self.assertIn("ETH-USDT-SWAP", out)
+        self.assertNotIn("BTC-USDT-SWAP", out)
+        self.assertIn("$500", out)
 
 
 # ──────────────────────────────────────────────────────────────────────────

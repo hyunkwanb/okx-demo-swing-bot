@@ -18,10 +18,10 @@
     "ignore_signals_while_in_position": true
   },
   "budget": {
-    "total_usd_cap": 1000.0,
+    "total_usd_cap": 500.0,
     "per_instrument_usd": 500.0
   },
-  "instruments": ["BTC-USDT-SWAP", "ETH-USDT-SWAP"],
+  "instruments": ["ETH-USDT-SWAP"],
   "okx": {
     "bar_1h": "1H",
     "bar_4h": "4H",

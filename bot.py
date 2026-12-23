@@ -755,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="OKX Demo Trading 전용 G-D 1h 스윙 봇")
     ap.add_argument("--mode", choices=MODES, default="dry_run",
                     help="dry_run(기본, 공개 시세만) | paper_trade(OKX Demo 모의주문)")
-    ap.add_argument("--inst", default="all", help="all | BTC-USDT-SWAP | ETH-USDT-SWAP")
+    ap.add_argument("--inst", default="all", help="all | config.json instruments 중 하나 (현재 ETH-USDT-SWAP)")
     args = ap.parse_args(argv)
 
     try:
