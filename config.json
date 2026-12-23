@@ -1,0 +1,35 @@
+{
+  "strategy": {
+    "name": "G-D 1h — 4h EMA50 필터 + 1h 볼린저밴드(20, 2σ) 돌파 · 고정 TP +10% / SL -5%",
+    "bb_period": 20,
+    "bb_k": 2.0,
+    "filter_tf": "4H",
+    "filter_ema_period": 50,
+    "tp_pct": 10.0,
+    "sl_pct": 5.0
+  },
+  "execution": {
+    "leverage": 1,
+    "margin_mode": "cross",
+    "direction": "both",
+    "one_position_per_instrument": true,
+    "entry_rule": "신호봉(t) 1h 종가 확정 → 다음 1h 봉(t+1) 시가 진입. 매시 정각+2분(KST 기준 매시 2분) cron 실행으로 시장가 진입",
+    "exit_rule": "진입 주문에 TP/SL(attachAlgoOrds, OCO) 부착: TP +10% / SL -5%, 트리거 last, 주문가 -1(시장가). 보유 중 신호는 무시",
+    "ignore_signals_while_in_position": true
+  },
+  "budget": {
+    "total_usd_cap": 1000.0,
+    "per_instrument_usd": 500.0
+  },
+  "instruments": ["BTC-USDT-SWAP", "ETH-USDT-SWAP"],
+  "okx": {
+    "bar_1h": "1H",
+    "bar_4h": "4H",
+    "candle_limit": 300
+  },
+  "safety": {
+    "demo_only": true,
+    "simulated_trading_header": {"x-simulated-trading": "1"},
+    "note": "OKX Demo Trading 전용. x-simulated-trading: 1 헤더는 코드(okx_client.py)에 고정이며 config/env 로 끌 수 없습니다. 실전 전환 플래그 없음."
+  }
+}

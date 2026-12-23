@@ -1,0 +1,72 @@
+{
+ "captured_at_utc": "2026-12-23T14:40:00Z",
+ "source": "OKX GET /api/v5/public/instruments (public)",
+ "production": {
+  "BTC-USDT-SWAP": {
+   "instId": "BTC-USDT-SWAP",
+   "instType": "SWAP",
+   "ctVal": "0.01",
+   "ctValCcy": "BTC",
+   "ctMult": "1",
+   "ctType": "linear",
+   "settleCcy": "USDT",
+   "lotSz": "0.01",
+   "minSz": "0.01",
+   "tickSz": "0.1",
+   "maxMktSz": "35000",
+   "maxLmtSz": "100000000",
+   "state": "live",
+   "lever": "100"
+  },
+  "ETH-USDT-SWAP": {
+   "instId": "ETH-USDT-SWAP",
+   "instType": "SWAP",
+   "ctVal": "0.1",
+   "ctValCcy": "ETH",
+   "ctMult": "1",
+   "ctType": "linear",
+   "settleCcy": "USDT",
+   "lotSz": "0.01",
+   "minSz": "0.01",
+   "tickSz": "0.01",
+   "maxMktSz": "90000",
+   "maxLmtSz": "100000000",
+   "state": "live",
+   "lever": "100"
+  }
+ },
+ "demo": {
+  "BTC-USDT-SWAP": {
+   "instId": "BTC-USDT-SWAP",
+   "instType": "SWAP",
+   "ctVal": "0.01",
+   "ctValCcy": "BTC",
+   "ctMult": "1",
+   "ctType": "linear",
+   "settleCcy": "USDT",
+   "lotSz": "0.01",
+   "minSz": "0.01",
+   "tickSz": "0.01",
+   "maxMktSz": "35000",
+   "maxLmtSz": "100000000",
+   "state": "live",
+   "lever": "100"
+  },
+  "ETH-USDT-SWAP": {
+   "instId": "ETH-USDT-SWAP",
+   "instType": "SWAP",
+   "ctVal": "0.1",
+   "ctValCcy": "ETH",
+   "ctMult": "1",
+   "ctType": "linear",
+   "settleCcy": "USDT",
+   "lotSz": "0.01",
+   "minSz": "0.01",
+   "tickSz": "0.01",
+   "maxMktSz": "200000",
+   "maxLmtSz": "100000000",
+   "state": "live",
+   "lever": "100"
+  }
+ }
+}
