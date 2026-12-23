@@ -1,0 +1,93 @@
+name: OKX Demo Swing Bot (OKX Demo Trading 전용)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "실행 모드 (dry_run=신호만 계산 · paper_trade=OKX Demo 모의주문)"
+        type: choice
+        options:
+          - dry_run
+          - paper_trade
+        default: dry_run
+      inst:
+        description: "대상 종목"
+        type: choice
+        options:
+          - all
+          - BTC-USDT-SWAP
+          - ETH-USDT-SWAP
+        default: all
+
+  schedule:
+    - cron: "2 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: okx-demo-swing-bot
+  cancel-in-progress: false
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Determine mode & instrument
+        id: cfg
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_INST: ${{ inputs.inst }}
+          HAS_KEY: ${{ secrets.OKX_DEMO_API_KEY != '' }}
+          HAS_SECRET: ${{ secrets.OKX_DEMO_SECRET_KEY != '' }}
+          HAS_PASS: ${{ secrets.OKX_DEMO_PASSPHRASE != '' }}
+        run: |
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            MODE="${INPUT_MODE:-dry_run}"
+            INST="${INPUT_INST:-all}"
+          else
+            if [ "${HAS_KEY}" = "true" ] && [ "${HAS_SECRET}" = "true" ] && [ "${HAS_PASS}" = "true" ]; then
+              MODE="paper_trade"
+            else
+              MODE="dry_run"
+            fi
+            INST="all"
+          fi
+          echo "mode=${MODE}" >> "${GITHUB_OUTPUT}"
+          echo "inst=${INST}" >> "${GITHUB_OUTPUT}"
+          echo "이번 실행: mode=${MODE}, inst=${INST}"
+
+      - name: Run bot
+        env:
+          OKX_DEMO_API_KEY: ${{ secrets.OKX_DEMO_API_KEY }}
+          OKX_DEMO_SECRET_KEY: ${{ secrets.OKX_DEMO_SECRET_KEY }}
+          OKX_DEMO_PASSPHRASE: ${{ secrets.OKX_DEMO_PASSPHRASE }}
+        run: |
+          python bot.py --mode "${{ steps.cfg.outputs.mode }}" --inst "${{ steps.cfg.outputs.inst }}"
+
+      - name: Commit demo state
+        if: always() && steps.cfg.outputs.mode == 'paper_trade'
+        run: |
+          if [ -f state/state.json ] && ! git diff --quiet -- state/state.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state/state.json
+            git commit -m "chore: update OKX demo state [skip ci]"
+            git push
+          else
+            echo "상태 변경 없음 — 커밋 생략"
+          fi
