@@ -15,13 +15,13 @@
       "attach_algo_cl_ord_id": "gdteth1798100332787",
       "signal_bar_ts": 1798095600000,
       "opened_at_utc": "2026-12-24T08:18:52.787019+00:00",
-      "protection": "attached_on_entry"
+      "protection": "ok"
     }
   },
   "trades": [],
   "last_signal_bar": {
     "BTC-USDT-SWAP": 1798052400000,
-    "ETH-USDT-SWAP": 1798095600000
+    "ETH-USDT-SWAP": 1798124400000
   },
-  "last_run_utc": "2026-12-24T08:18:52.787019+00:00"
+  "last_run_utc": "2026-12-24T16:09:02.239553+00:00"
 }
