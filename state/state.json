@@ -21,7 +21,7 @@
   "trades": [],
   "last_signal_bar": {
     "BTC-USDT-SWAP": 1798052400000,
-    "ETH-USDT-SWAP": 1798426800000
+    "ETH-USDT-SWAP": 1798459200000
   },
-  "last_run_utc": "2026-12-28T04:50:54.746742+00:00"
+  "last_run_utc": "2026-12-28T13:55:03.465169+00:00"
 }
